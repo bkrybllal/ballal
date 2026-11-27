@@ -643,7 +643,7 @@ function linkPath(l){ const s=l.s,t=l.t, sy=s.y-s.h/2+4, ty=t.y+t.h/2, my=(sy+ty
 function strokeW(d){ return [11,7,4.6,3.4,2.6,2.1,1.8][Math.min(d-1,6)] }
 function onPath(){ const set=new Set(); if(!SEL) return set; for(const x of OPEN){ set.add(x); if(x===SELP) break; } set.add(SEL); return set; }
 let SELP=null;
-function nodeFill(id){ const g=P[id].gen; return id===BILAL?'#0A3D40':`var(--g${Math.min(g,6)})` }
+function nodeFill(d){ return d.id===BILAL?'#0A3D40':`var(--g${Math.min(d.depth||P[d.id].gen||1,6)})` }  // colour by the chart being viewed: parent's generation + 1
 function drawDeco(){
   const r=laid[BILAL], y=r.y+r.h/2;
   const trunk=`M-30,${y} C-32,${y+70} -38,${y+150} -70,${y+215} L70,${y+215} C38,${y+150} 32,${y+70} 30,${y} Z`;
@@ -674,7 +674,7 @@ function renderTree(anim=true){
   const M=E.merge(N);
   M.attr('aria-label',d=>P[d.id].n).classed('root',d=>d.id===BILAL).classed('on',d=>on.has(d.id)).classed('sel',d=>d.id===SEL).classed('me',d=>d.id===ME)
    .classed('near',d=>SEL&&(d.parent===SEL||d.parent===treeParent(P[SEL])));
-  M.select('rect').attr('x',d=>-d.w/2).attr('y',d=>-d.h/2).attr('width',d=>d.w).attr('height',d=>d.h).attr('rx',d=>d.h/2).attr('fill',d=>nodeFill(d.id))
+  M.select('rect').attr('x',d=>-d.w/2).attr('y',d=>-d.h/2).attr('width',d=>d.w).attr('height',d=>d.h).attr('rx',d=>d.h/2).attr('fill',d=>nodeFill(d))
    .attr('stroke',d=>d.id===BILAL?'var(--gold)':null).attr('stroke-width',d=>d.id===BILAL?2:null);
   M.select('text').text(d=>P[d.id].n).attr('y',1);
   M.select('.bud').each(function(d){ const k=kidsOf(d.id).length, open=OPEN.includes(d.id)&&d.id!==BILAL;
@@ -1170,6 +1170,18 @@ function formEdit(id){
     <label class="fl">الجنس</label><div class="frow">${radios('fG',[['0','ذكر'],['1','أنثى']],p.g?'1':'0')}</div>
     <label class="fr"><input type="checkbox" id="fD"${p.d?' checked':''}> <span>${p.g?'متوفاة رحمها الله':'متوفى رحمه الله'}</span></label>
     <label class="fl">${p.g?'أزواج':'زوجات'} من خارج العائلة (بلا أبناء مسجلين)</label><input class="fin" id="fOut" value="${esc(p.o||'')}" placeholder="افصل بين الأسماء بـ ;">
+    <p id="fMsg" class="fmsg"></p><button class="btn wide" type="button" id="fSave">حفظ ونشر</button>
+    <label class="fl">الوالدان</label><p class="fhint">إن كان الأب أو الأم من العائلة ومسجّلًا كأنه من خارجها، فاربطه هنا بشخصه في الشجرة.</p>
+    ${['f','m'].map(r=>{ const x=p[r]; return `<button class="res" type="button" data-link="${r}"><span class="tx"><span class="nm">${r==='f'?'الأب':'الأم'}: ${x&&P[x]?esc(shortName(x)):'غير مسجل'}${x&&P[x]&&P[x].l?' · من خارج العائلة':''}</span><span class="ch">اضغط لربط${r==='f'?'ه':'ها'} بشخص من الشجرة</span></span></button>`; }).join('')}`);
+}
+function formParent(id,role,picked){
+  const p=P[id], oth=role==='m'?p.f:p.m, key=role==='m'?'m':'f';
+  const sibs=oth?LIST.filter(x=>x.i!==id&&x[role==='m'?'f':'m']===oth&&!x[key]&&!x.l):[];
+  FORM={op:'parent',id,role,parent:picked};
+  openForm(role==='m'?'ربط الأم':'ربط الأب',`<p class="fhint">${esc(shortName(id))}</p>
+    <p>${role==='m'?'أمه':'أبوه'}: <b>${esc(shortName(picked))}</b> (${picked})</p>
+    ${oth&&P[oth]?`<p class="fhint">ويُسجَّل زواجها بـ${esc(shortName(oth))}، ويُحذف الاسم المكتوب نصًا إن وُجد.</p>`.replace(/زواجها بـ/, role==='m'?'زواجها بـ':'زواجه بـ'):''}
+    ${sibs.length?`<label class="fr"><input type="checkbox" id="fSibs" checked> <span>وكذلك إخوته من ${role==='m'?'أبيه':'أمه'} بلا ${role==='m'?'أم':'أب'} مسجّل (${sibs.length}): ${sibs.slice(0,6).map(x=>esc(x.n.split(' ')[0])).join('، ')}${sibs.length>6?'…':''}</span></label>`:''}
     <p id="fMsg" class="fmsg"></p><button class="btn wide" type="button" id="fSave">حفظ ونشر</button>`);
 }
 function formSpouse(id,picked){
@@ -1193,6 +1205,7 @@ function supSave(){
   if(f.op==='edit') Object.assign(q,{id:f.id,name:$('#fName').value.trim(),g:+document.querySelector('[name=fG]:checked').value,d:$('#fD').checked,o:$('#fOut').value.trim()});
   if(f.op==='spouse'){ Object.assign(q,{id:f.id,spouse:f.spouse,spouseName:f.spouse?'':$('#fSpName').value.trim()}); if(!q.spouse&&!q.spouseName) return formMsg('ابحث عن الزوج أو اكتب اسمه.',1); }
   if(f.op==='hide') q.id=f.id;
+  if(f.op==='parent') Object.assign(q,{id:f.id,role:f.role,parent:f.parent,sibs:!!($('#fSibs')&&$('#fSibs').checked)});
   if(!navigator.onLine) return formMsg('لا يوجد اتصال بالإنترنت.',1);
   const b=$('#fSave'); b.disabled=true; formMsg('جارٍ الحفظ والنشر… قد يأخذ نصف دقيقة.');
   supPost(q).then(r=>{
@@ -1230,6 +1243,8 @@ document.addEventListener('click',e=>{
     return openPicker(title,id=>({add:formAdd,edit:formEdit,spouse:formSpouse,hide:formHide})[op](id)); }
   if(t.dataset.sa){ const id=t.dataset.id; return ({add:formAdd,edit:formEdit,spouse:formSpouse,hide:formHide})[t.dataset.sa](id); }
   if(t.id==='fPickSp'){ const id=FORM.id; closeForm(); return openPicker('اختر '+(P[id].g?'الزوج':'الزوجة'),x=>formSpouse(id,x)); }
+  if(t.dataset.link){ const id=FORM.id, r=t.dataset.link; closeForm(); return openPicker('اختر '+(r==='m'?'الأم':'الأب')+' من الشجرة',x=>{
+    if(!!P[x].g!==(r==='m')){ formEdit(id); return formMsg(r==='m'?'اختر أنثى للأم.':'اختر ذكرًا للأب.',1); } formParent(id,r,x); }); }
   if(t.id==='fSave') return supSave();
 });
 $('#form').addEventListener('click',e=>{ if(e.target.id==='form') closeForm(); });
